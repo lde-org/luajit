@@ -16,6 +16,13 @@
 ** archive itself has no such dependency.
 */
 
+/* glibc and musl only declare RTLD_DEFAULT with _GNU_SOURCE (newer glibc
+** happens to expose it by default, which hid this locally).
+*/
+#if !defined(_WIN32) && !defined(_GNU_SOURCE)
+#define _GNU_SOURCE
+#endif
+
 #include <stdarg.h>
 #include <stddef.h>
 

@@ -18,6 +18,9 @@
 #include "lj_clib.h"
 #include "lj_strfmt.h"
 
+/* Set by the launcher to lde_sym before creating the first lua_State. */
+void *(*lj_clib_resolver)(const char *name) = NULL;
+
 /* -- OS-specific functions ----------------------------------------------- */
 
 #if LJ_TARGET_DLOPEN
@@ -361,8 +364,10 @@ TValue *lj_clib_index(lua_State *L, CLibrary *cl, GCstr *name)
 #if LJ_TARGET_WINDOWS
       DWORD oldwerr = GetLastError();
 #endif
-      void *p = clib_getsym(cl, sym);
+      void *p = (cl->handle == CLIB_DEFHANDLE && lj_clib_resolver) ?
+	lj_clib_resolver(sym) : NULL;
       GCcdata *cd;
+      if (!p) p = clib_getsym(cl, sym);
       lj_assertCTS(ctype_isfunc(ct->info) || ctype_isextern(ct->info),
 		   "unexpected ctype %08x in clib", ct->info);
 #if LJ_TARGET_X86 && LJ_ABI_WIN

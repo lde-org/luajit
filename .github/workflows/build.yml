@@ -101,7 +101,9 @@ jobs:
       # --- Build steps ---
       - name: Build (Linux x86-64 GNU)
         if: matrix.platform == 'linux' && matrix.arch == 'x86-64' && matrix.libc == 'gnu'
-        run: make -C src STATIC_CC="gcc" BUILDMODE=static CFLAGS="-fPIC"
+        run: |
+          make -C src STATIC_CC="gcc" BUILDMODE=static CFLAGS="-fPIC"
+          make -C lde CC=gcc AR="ar rcs" CFLAGS="-O2 -fPIC"
 
       - name: Build (Linux musl)
         if: matrix.platform == 'linux' && matrix.libc == 'musl'
@@ -111,13 +113,14 @@ jobs:
           docker run --rm -w /workspace \
             -v "${{ github.workspace }}":/workspace \
             alpine:3.20 \
-            sh -c "apk add --no-cache gcc musl-dev make && make -C src BUILDMODE=static CFLAGS=-fPIC && chmod -R a+rw /workspace"
+            sh -c "apk add --no-cache gcc musl-dev make && make -C src BUILDMODE=static CFLAGS=-fPIC && make -C lde CC=gcc AR='ar rcs' CFLAGS='-O2 -fPIC' && chmod -R a+rw /workspace"
 
       - name: Build (Linux ARM64 GNU)
         if: matrix.platform == 'linux' && matrix.arch == 'aarch64' && matrix.libc == 'gnu'
         run: |
           make -C src HOST_CC="gcc -m64" CROSS=aarch64-linux-gnu- \
             STATIC_CC="aarch64-linux-gnu-gcc" BUILDMODE=static TARGET_SYS=Linux CFLAGS="-fPIC"
+          make -C lde CC=aarch64-linux-gnu-gcc AR="aarch64-linux-gnu-ar rcs" CFLAGS="-O2 -fPIC"
 
       - name: Build (Linux Android)
         if: matrix.platform == 'linux' && matrix.libc == 'android'
@@ -135,11 +138,13 @@ jobs:
             TARGET_AR="$NDK_TOOLCHAIN/llvm-ar rcus" \
             TARGET_STRIP="$NDK_TOOLCHAIN/llvm-strip" \
             BUILDMODE=static TARGET_SYS=Linux CFLAGS="-fPIC"
+          make -C lde CC="$NDK_CC" AR="$NDK_TOOLCHAIN/llvm-ar rcs" CFLAGS="-O2 -fPIC"
 
       - name: Build (macOS)
         if: matrix.platform == 'macos'
         run: |
           MACOSX_DEPLOYMENT_TARGET=11.0 make -C src STATIC_CC="clang" BUILDMODE=static TARGET_SYS=Darwin CFLAGS="-fPIC"
+          make -C lde CC=clang AR="ar rcs" CFLAGS="-O2 -fPIC"
 
       - name: Build (iOS)
         if: matrix.platform == 'ios'
@@ -152,6 +157,8 @@ jobs:
             TARGET_LD="xcrun --sdk iphoneos clang" \
             TARGET_FLAGS="-isysroot $SDK -target arm64-apple-ios13.0" \
             BUILDMODE=static TARGET_SYS=iOS CFLAGS="-fPIC"
+          make -C lde CC="xcrun --sdk iphoneos clang" AR="ar rcs" \
+            CFLAGS="-O2 -fPIC -isysroot $SDK -target arm64-apple-ios13.0"
 
       - name: Build (Windows x86-64)
         if: matrix.platform == 'windows' && matrix.arch == 'x86-64'
@@ -160,11 +167,13 @@ jobs:
         # lua-sys resolves its API via GetProcAddress(GetModuleHandle(NULL)).
         run: |
           make -C src HOST_CC="gcc -m64" CROSS=x86_64-w64-mingw32- STATIC_CC="x86_64-w64-mingw32-clang" TARGET_XLDFLAGS="-Wl,--export-all-symbols" BUILDMODE=static TARGET_SYS=Windows
+          make -C lde CC="x86_64-w64-mingw32-clang" AR="llvm-ar rcs" CFLAGS="-O2"
 
       - name: Build (Windows ARM64)
         if: matrix.platform == 'windows' && matrix.arch == 'aarch64'
         run: |
           make -C src HOST_CC="gcc -m64" CROSS=aarch64-w64-mingw32- STATIC_CC="aarch64-w64-mingw32-clang" TARGET_XLDFLAGS="-Wl,--export-all-symbols" BUILDMODE=static TARGET_SYS=Windows
+          make -C lde CC="aarch64-w64-mingw32-clang" AR="llvm-ar rcs" CFLAGS="-O2"
 
       - name: Build (FreeBSD)
         if: matrix.platform == 'freebsd'
@@ -177,6 +186,7 @@ jobs:
           prepare: pkg install -y gmake git
           run: |
             gmake -C src CC=cc BUILDMODE=static TARGET_SYS=FreeBSD CFLAGS="-fPIC"
+            gmake -C lde CC=cc AR="ar rcs" CFLAGS="-O2 -fPIC"
 
       # --- Packaging ---
       - name: Package library
@@ -186,6 +196,8 @@ jobs:
           mkdir -p "libluajit-${SUFFIX}/include" "libluajit-${SUFFIX}/lib"
           cp src/*.h src/*.hpp "libluajit-${SUFFIX}/include/" 2>/dev/null || cp src/*.h "libluajit-${SUFFIX}/include/"
           cp src/libluajit.a "libluajit-${SUFFIX}/lib/"
+          cp lde/liblde.a lde/liblde_stub.a "libluajit-${SUFFIX}/lib/"
+          cp lde/lde_sym.h "libluajit-${SUFFIX}/include/"
 
       - name: Package binary
         if: matrix.platform != 'ios'

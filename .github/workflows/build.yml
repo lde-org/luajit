@@ -52,6 +52,10 @@ jobs:
           - os: macos-15-intel
             platform: macos
             arch: x86-64
+          # iOS builds (cross-compiled with the macOS runner's Xcode SDK)
+          - os: macos-15
+            platform: ios
+            arch: aarch64
           - os: ubuntu-24.04
             platform: freebsd
             arch: x86-64
@@ -137,6 +141,18 @@ jobs:
         run: |
           MACOSX_DEPLOYMENT_TARGET=11.0 make -C src STATIC_CC="clang" BUILDMODE=static TARGET_SYS=Darwin CFLAGS="-fPIC"
 
+      - name: Build (iOS)
+        if: matrix.platform == 'ios'
+        # iOS is a cross target: host tools build for macOS, the target uses
+        # the iPhoneOS SDK. JIT is disabled by lj_arch.h on iOS (no W^X).
+        run: |
+          SDK="$(xcrun --sdk iphoneos --show-sdk-path)"
+          make -C src \
+            STATIC_CC="xcrun --sdk iphoneos clang" \
+            TARGET_LD="xcrun --sdk iphoneos clang" \
+            TARGET_FLAGS="-isysroot $SDK -target arm64-apple-ios13.0" \
+            BUILDMODE=static TARGET_SYS=iOS CFLAGS="-fPIC"
+
       - name: Build (Windows x86-64)
         if: matrix.platform == 'windows' && matrix.arch == 'x86-64'
         # TARGET_XLDFLAGS exports the lua* symbols from the exe image
@@ -172,6 +188,7 @@ jobs:
           cp src/libluajit.a "libluajit-${SUFFIX}/lib/"
 
       - name: Package binary
+        if: matrix.platform != 'ios'
         run: |
           SUFFIX="${{ matrix.platform }}-${{ matrix.arch }}"
           [ -n "${{ matrix.libc }}" ] && SUFFIX="${SUFFIX}-${{ matrix.libc }}"
@@ -187,18 +204,31 @@ jobs:
           tar -czf "libluajit-${SUFFIX}.tar.gz" "libluajit-${SUFFIX}"
 
       - name: Create binary tarball
+        if: matrix.platform != 'ios'
         run: |
           SUFFIX="${{ matrix.platform }}-${{ matrix.arch }}"
           [ -n "${{ matrix.libc }}" ] && SUFFIX="${SUFFIX}-${{ matrix.libc }}"
           tar -czf "luajit-${SUFFIX}.tar.gz" "luajit-${SUFFIX}"
 
       - name: Upload to release
+        if: matrix.platform != 'ios'
         uses: softprops/action-gh-release@v3
         with:
           tag_name: latest
           files: |
             libluajit-${{ matrix.platform }}-${{ matrix.arch }}${{ matrix.libc && format('-{0}', matrix.libc) || '' }}.tar.gz
             luajit-${{ matrix.platform }}-${{ matrix.arch }}${{ matrix.libc && format('-{0}', matrix.libc) || '' }}.tar.gz
+          fail_on_unmatched_files: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Upload to release (iOS library only)
+        if: matrix.platform == 'ios'
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: latest
+          files: |
+            libluajit-${{ matrix.platform }}-${{ matrix.arch }}.tar.gz
           fail_on_unmatched_files: true
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
